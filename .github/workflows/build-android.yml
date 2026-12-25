@@ -1,0 +1,107 @@
+name: Build Android (RackDroid)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Release to attach the package to, created if missing (empty = build only)
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  # RackDroid release whose engine the plugin is linked against.
+  RACKDROID_REPO: nowheel/RackDroid
+  RACKDROID_VERSION: 0.1.3.9
+  # Must be the Rack version that RackDroid release is built on.
+  RACK_VERSION: 2.6.4
+  # Same NDK (27.2.12479018) and minSdk as RackDroid.
+  NDK_VERSION: r27c
+  ANDROID_API: 29
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build-android:
+    name: Build aarch64-linux-android
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Unpack android-port.zip
+        # GitHub's mobile site cannot upload folders. A change can be uploaded as
+        # one android-port.zip instead; this puts its files in place and commits them.
+        run: |
+          [ -f android-port.zip ] || exit 0
+          unzip -o -q android-port.zip
+          git rm -q --cached android-port.zip
+          rm android-port.zip
+          git add -A
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "Add Android (RackDroid) port"
+          git push
+
+      - name: Download Android NDK
+        run: |
+          curl --fail --location --retry 3 \
+            "https://dl.google.com/android/repository/android-ndk-${NDK_VERSION}-linux.zip" \
+            --output "$RUNNER_TEMP/ndk.zip"
+          unzip -q "$RUNNER_TEMP/ndk.zip" -d "$RUNNER_TEMP"
+
+      - name: Download Rack SDK and the RackDroid engine
+        # VCV has no Android SDK. The headers are the same on every platform, so
+        # take the Linux one and swap its x86 libRack.so for the engine in the app.
+        run: |
+          curl --fail --location --retry 3 \
+            "https://vcvrack.com/downloads/Rack-SDK-${RACK_VERSION}-lin-x64.zip" \
+            --output "$RUNNER_TEMP/sdk.zip"
+          unzip -q "$RUNNER_TEMP/sdk.zip" -d "$RUNNER_TEMP"
+          curl --fail --location --retry 3 \
+            "https://github.com/${RACKDROID_REPO}/releases/download/v${RACKDROID_VERSION}/rackdroid-${RACKDROID_VERSION}-sideload-arm64-v8a.apk" \
+            --output "$RUNNER_TEMP/rackdroid.apk"
+          unzip -p "$RUNNER_TEMP/rackdroid.apk" lib/arm64-v8a/librack_engine.so \
+            > "$RUNNER_TEMP/Rack-SDK/libRack.so"
+
+      - name: Build
+        run: |
+          cmake -S . -B "$RUNNER_TEMP/build" \
+            -DCMAKE_TOOLCHAIN_FILE="$RUNNER_TEMP/android-ndk-${NDK_VERSION}/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM="android-${ANDROID_API}" \
+            -DANDROID_STL=c++_shared \
+            -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DRACK_SDK_DIR="$RUNNER_TEMP/Rack-SDK"
+          cmake --build "$RUNNER_TEMP/build" --target plugin -j"$(nproc)"
+
+      - name: Package
+        run: |
+          TOOLCHAIN="$RUNNER_TEMP/android-ndk-${NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/bin" \
+            android/package.sh "$RUNNER_TEMP/build/libplugin_surgextrack.so" "$RUNNER_TEMP/dist"
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: SurgeXTRack-android-arm64
+          path: ${{ runner.temp }}/dist/*.rdmod
+          if-no-files-found: error
+
+      - name: Attach package to GitHub release
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 \
+            || gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+              --target "$(git rev-parse HEAD)" --title "$RELEASE_TAG" \
+              --notes "Unofficial Android (RackDroid) port of Surge XT for VCV Rack. Panel graphics are CC BY-NC-SA 4.0: non-commercial use only."
+          gh release upload "$RELEASE_TAG" "$RUNNER_TEMP"/dist/*.rdmod --clobber --repo "$GITHUB_REPOSITORY"
