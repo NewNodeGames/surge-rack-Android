@@ -19,6 +19,10 @@
 #include "SurgeXT.h"
 #include "XTStyle.h"
 
+#ifdef __ANDROID__
+#include <cstdlib>
+#endif
+
 namespace logger = rack::logger;
 rack::Plugin *pluginInstance;
 
@@ -26,6 +30,12 @@ __attribute__((__visibility__("default"))) void init(rack::Plugin *p)
 {
     pluginInstance = p;
     INFO("[SurgeXTRack] initializing");
+
+#ifdef __ANDROID__
+    // Android apps have no HOME, and SurgeStorage throws without one, which would
+    // stop every module from being created. Keep Surge's user data in Rack's user dir.
+    setenv("HOME", rack::asset::user("SurgeXTRack").c_str(), 0);
+#endif
 
     p->addModel(modelVCOClassic);
     p->addModel(modelVCOModern);

@@ -62,6 +62,12 @@ endif ()
 add_link_options($<$<CXX_COMPILER_ID:GNU>:-static-libstdc++> $<$<PLATFORM_ID:Linux>:-static-libgcc>)
 add_compile_options($<IF:$<STREQUAL:${CMAKE_OSX_ARCHITECTURES},arm64>,-march=armv8-a+fp+simd,-march=nehalem>)
 
+if (ANDROID)
+  # Same as RackDroid's own packs: no fused multiply-add, so results match desktop
+  # Rack. Has to come after -funsafe-math-optimizations, which turns it on.
+  add_compile_options(-ffp-contract=off)
+endif ()
+
 add_library(${RACK_PLUGIN_LIB} MODULE)
 set_target_properties(${RACK_PLUGIN_LIB} PROPERTIES PREFIX "")
 
@@ -98,6 +104,19 @@ if (${CMAKE_SYSTEM_NAME} MATCHES "Linux")
   target_compile_options(RackSDK INTERFACE -fno-gnu-unique)
   # When Rack loads a plugin, it symlinks /tmp/Rack2 to its system dir, so the plugin can link to libRack.
   target_compile_options(RackSDK INTERFACE -Wl,-rpath=/tmp/Rack2)
+endif ()
+
+if (ANDROID)
+  # RackDroid loads a single root-level libplugin_<slug>.so and provides the engine
+  # as librack_engine.so. Copy that library to ${RACK_SDK_DIR}/libRack.so to link.
+  target_compile_definitions(RackSDK INTERFACE ARCH_LIN)
+  # The library is stripped anyway, and FX.cpp and VCO.cpp need over 1 GB of RAM as is
+  target_compile_options(${RACK_PLUGIN_LIB} PRIVATE -g0)
+  string(TOLOWER ${PLUGIN_NAME} PLUGIN_NAME_LOWER)
+  set_target_properties(${RACK_PLUGIN_LIB} PROPERTIES OUTPUT_NAME libplugin_${PLUGIN_NAME_LOWER})
+  target_link_options(${RACK_PLUGIN_LIB} PRIVATE
+          -Wl,-soname,libplugin_${PLUGIN_NAME_LOWER}.so -Wl,--no-undefined
+          -Wl,-z,max-page-size=16384)
 endif ()
 
 target_link_libraries(${RACK_PLUGIN_LIB} PRIVATE RackSDK)

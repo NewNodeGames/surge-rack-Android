@@ -1,5 +1,17 @@
 # SurgeXT for VCV Rack
 
+> **Unofficial Android (RackDroid) port** of Surge XT for VCV Rack by the Surge Synth Team.
+> Not supported by them: please report problems with this port here, not upstream.
+>
+> - Original: https://github.com/surge-synthesizer/surge-rack
+> - Source of this port: https://github.com/NewNodeGames/surge-rack
+> - Changes (December 2026): Android ARM64 build, module thumbnails, a home directory for
+>   Surge's user data, and no "Download Extra Wavetable Content" menu (RackDroid has no
+>   plugin downloads). Mod Matrix no longer redraws its display on every frame. The sound
+>   code is unchanged.
+> - Code: GPL-3.0-or-later. Panel graphics, and the thumbnails made from them: CC BY-NC-SA 4.0,
+>   copyright Steve and Pierre, so **non-commercial use only**.
+
 This repository builds SurgeXT Rack modules.
 
 It has tags for each official release (including tags for the prior Surge 1.7

@@ -232,9 +232,12 @@ template <int oscType> struct WavetableMenuBuilder
             }
         }));
         menu->addChild(new rack::MenuSeparator);
+#ifndef __ANDROID__
+        // RackDroid has no plugin downloads, and unpacking the missing archive would throw
         menu->addChild(rack::createMenuItem(
             "Download Extra Wavetable Content", "", [module]() { downloadExtraContent(module); },
             downloadingContent));
+#endif
 
         if (fs::is_directory(module->storage->userWavetablesPath))
         {

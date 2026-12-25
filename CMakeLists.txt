@@ -6,6 +6,12 @@ project(SurgeXTRack VERSION 1.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+if (ANDROID)
+  # RackDroid is arm64 only. This selects the same arm64 options as the Mac build.
+  set(CMAKE_OSX_ARCHITECTURES arm64)
+  set(SURGE_SKIP_WERROR TRUE CACHE BOOL "surge is not warning free with NDK clang")
+endif ()
+
 set(PLUGIN_NAME ${PROJECT_NAME})
 set(ADDITIONAL_PLUGIN_DISTRIBUTABLES docs README.md)
 include(RackSDK.cmake)
@@ -39,6 +45,11 @@ set(SURGE_SIMDE_PATH_INIT "${RACK_SDK_DIR}/dep/include" CACHE STRING "surge simd
 get_filename_component(SURGE_SIMDE_PATH_ABS ${SURGE_SIMDE_PATH_INIT} ABSOLUTE)
 set(SURGE_SIMDE_PATH "${SURGE_SIMDE_PATH_ABS}" CACHE STRING "surge simde is rack simde, resolved")
 
+if (ANDROID)
+  # surge links pthread by name, which is part of the C library on Android
+  add_library(pthread INTERFACE)
+endif ()
+
 add_subdirectory(surge)
 # turn off specific warning as errors enforced by Rack-SDK compiler options for surge libs
 # the warnings should be fixed in the dependencies or the warning could be disabled in the
@@ -48,6 +59,14 @@ target_compile_options(juce_dsp_rack_sub PRIVATE
         $<$<CXX_COMPILER_ID:GNU>:-Wno-maybe-uninitialized>
         $<$<CXX_COMPILER_ID:GNU>:-Wno-dangling-pointer>
         -DJUCE_AUDIOWORKGROUP_TYPES_AVAILABLE=0)
+if (ANDROID)
+  # Stand-ins for the few C library parts these expect from desktop Linux
+  target_include_directories(juce_dsp_rack_sub BEFORE PRIVATE android/compat)
+  foreach (lib juce_dsp_rack_sub surge-common)
+    target_compile_options(${lib} PRIVATE
+            -include ${CMAKE_CURRENT_SOURCE_DIR}/android/compat/bionic_stubs.h)
+  endforeach ()
+endif ()
 target_compile_options(fmt PRIVATE $<$<CXX_COMPILER_ID:GNU>:-Wno-dangling-reference>)
 target_compile_options(eurorack PRIVATE -Wno-unused-local-typedefs $<$<PLATFORM_ID:Darwin>:-Wno-infinite-recursion>)
 target_compile_options(sqlite PRIVATE -Wno-error)
